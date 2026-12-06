@@ -6,8 +6,9 @@ bug - report it in the Discord and it will be fixed.
 
 Every release ships a published **SHA-256** so you can verify the exact file you downloaded,
 and the DCS-side hook (the only code that runs inside DCS) is published in full - see the
-bottom of this document. The current release has been scanned by ~70 antivirus engines with
-zero detections: [VirusTotal report](https://www.virustotal.com/gui/file/aa1542aab4b139c9ee586bff92034c50074f9a3c66f379a1dbb9085d79db3e04).
+bottom of this document. Paste that SHA-256 into
+[VirusTotal](https://www.virustotal.com/gui/home/search) to see the scan for the exact file
+you downloaded. Every build scanned so far has come back clean across roughly 70 engines.
 
 ## It is not a keylogger
 
@@ -113,8 +114,9 @@ does. Everything it reads is already on your screen in the F10 map.
 ## Verify it yourself
 
 1. Check the download's SHA-256 against the value in the user guide / pinned post.
-2. Scan the exe - [VirusTotal report](https://www.virustotal.com/gui/file/aa1542aab4b139c9ee586bff92034c50074f9a3c66f379a1dbb9085d79db3e04).
+2. Scan the exe, or paste its SHA-256 into
+   [VirusTotal](https://www.virustotal.com/gui/home/search) to see an existing scan.
 3. Read the hook above and diff it against your installed copy.
 4. Run it sandboxed if you would rather - it needs nothing special and will work fine.
 
-Questions or something that does not match what you observe: **https://discord.gg/PGfmpJMeY5**
+Questions or something that does not match what you observe: **https://discord.gg/ZYcFHE75NN**

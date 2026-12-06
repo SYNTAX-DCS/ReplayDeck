@@ -1,4 +1,4 @@
-DCS REPLAY DECK — END USER LICENCE AGREEMENT
+DCS REPLAY DECK - END USER LICENCE AGREEMENT
 =============================================
 
 Copyright (c) SYNTAX. All rights reserved.
@@ -32,7 +32,7 @@ or permitted by a separate written agreement signed by the Author, you may NOT:
 
   (c) redistribute, publish, mirror, re-host, repackage, bundle, or otherwise make the
       Software available to any third party. Share the official download link instead
-      — see Section 3;
+      - see Section 3;
 
   (d) sell, rent, lease, sublicense, or otherwise commercially exploit the Software, or
       charge any fee for access to it;
@@ -51,9 +51,9 @@ other content created WITH the Software.
 The Software is distributed only through the Author's official channels. The current
 official download and support location is the Author's Discord:
 
-    https://discord.gg/PGfmpJMeY5
+    https://discord.gg/ZYcFHE75NN
 
-You are welcome — encouraged — to point others to that link. You may not distribute the
+You are welcome, encouraged even, to point others to that link. You may not distribute the
 Software file itself by any other means.
 
 
@@ -81,7 +81,7 @@ particular purpose.
 To the maximum extent permitted by applicable law, in no event shall the Author be
 liable for any indirect, incidental, special, consequential, or punitive damages, or
 for any loss of data, profits, or goodwill, arising out of or in connection with your
-use of, or inability to use, the Software — even if the Author has been advised of the
+use of, or inability to use, the Software, even if the Author has been advised of the
 possibility of such damages.
 
 Nothing in this Agreement excludes or limits liability that cannot be excluded or
@@ -118,5 +118,5 @@ Software, and supersedes any prior understanding. If any provision is held
 unenforceable, the remaining provisions remain in full force.
 
 -----------------------------------------------------------------------------------
-For permissions beyond the scope of this licence — commercial use, redistribution, or
-anything not allowed above — contact the Author through the Discord above.
+For permissions beyond the scope of this licence, commercial use, redistribution, or
+anything not allowed above, contact the Author through the Discord above.

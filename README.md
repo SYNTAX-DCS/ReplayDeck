@@ -43,8 +43,13 @@ check.
   Hover any marker to see what it is
 - **Global hotkeys** - mark, pause and jump between marks without alt-tabbing out of DCS
 - **Unlock restricted tracks** - one click makes a watchable copy of a view-locked
-  multiplayer track. Your original is never touched
+  multiplayer track: it relaxes the F10 map restriction, the external-view ban, unit
+  labels, map marks and the spotting dot, leaves the rules the flight was flown under
+  alone, and never touches your original file
 - **Slow motion** - down to 1/4× for missile impacts
+- **Built for being on screen** - the deck can be drawn up to 200% larger so it stays readable
+  in a 4K video, and it never takes focus, so clicking it cannot minimise DCS. There is a
+  cursor option for when you want the mouse pointer in the recording
 - **One-click updates** - click the version number to check GitHub for a newer build and install it
   in a single click. No background checking; it only looks when you ask
 
@@ -87,8 +92,9 @@ The DCS-side hook - the only code that runs inside DCS - is published in full:
 **[ReplayDeck.lua](ReplayDeck.lua)**. The exe installs that exact file, so you can diff it
 against what lands in your `Scripts\Hooks` folder.
 
-Every release has a published SHA-256, and the current build is clean on
-[VirusTotal (0/70)](https://www.virustotal.com/gui/file/aa1542aab4b139c9ee586bff92034c50074f9a3c66f379a1dbb9085d79db3e04).
+Every release has a published SHA-256. Check it with `Get-FileHash ReplayDeck.exe`, and
+paste that hash into [VirusTotal](https://www.virustotal.com/gui/home/search) to see the
+scan for the exact file you downloaded. Every build scanned so far has come back clean.
 
 ## Requirements
 
@@ -101,7 +107,7 @@ Every release has a published SHA-256, and the current build is clean on
 
 **Support and bug reports go through Discord, not GitHub issues.**
 
-**https://discord.gg/PGfmpJMeY5**
+**https://discord.gg/ZYcFHE75NN**
 
 That is where problems actually get solved. Nearly every report needs a follow-up question -
 which track, which DCS folder, what the log says - and that is two minutes in Discord and a

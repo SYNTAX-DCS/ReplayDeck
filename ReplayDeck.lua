@@ -45,6 +45,40 @@ local STOPPED = 0.004      -- below this the sim is stopped, not slow. 1/64 is 0
                            -- a threshold of 0.02 reported the deepest slow-motion rung as
                            -- PAUSED, caught by test/hysteresis_test.lua before it ever flew.
 
+-- RATE SAMPLING IS TIMED, NOT COUNTED IN FRAMES.
+--
+-- This used to be "every 60 frames", described in the comment as a 0.4s cadence because
+-- that is what 60 frames is at the ~150 fps this was written on. On a machine that manages
+-- 30 fps it is 2 seconds, and at 15 fps it is 4. A window that wide is sampled across a
+-- speed CHANGE rather than within one speed, so consecutive samples never agree, the
+-- agreement test below never passes, and st.speed keeps whatever it held before the seek
+-- started. The deck then steers a 16x fast-forward on a 1x reading and decides the speed
+-- keys are not landing. Chr0ma reported the result, 7 Dec 2026, and his
+-- own workaround was the tell: pausing before a seek fixed it, because a paused sim clears
+-- st.speed and the deck falls back to its own wall-clock estimate.
+--
+-- Half a second of real time is the same window on every machine.
+local RATE_WINDOW  = 0.5
+
+-- How long a confirmed rate may stand without being renewed before it is withdrawn.
+--
+-- A withheld rate is not a missing one: the deck keeps its own estimate and uses it the
+-- moment this reports 0, so saying nothing is strictly better than repeating a figure from
+-- two speed changes ago. Three windows is long enough that a steady replay, where samples
+-- agree every time, never trips it.
+--
+-- This is the BACKSTOP, for a rate that simply stops being renewed. It is not what clears
+-- the old figure on a speed change: a change is confirmed again within two windows, sooner
+-- than this expires, so on its own it would still publish the pre-seek 1x for a second or
+-- so. That job is done by measure(), which withdraws the confirmed rate the moment a sample
+-- contradicts it. Found by review, 8 Dec 2026, by driving this function at three frame rates.
+local RATE_STALE   = 1.6
+
+-- Publish STATE every ~0.1s of REAL time, for the same reason as RATE_WINDOW. As a frame
+-- count this was 10 Hz on a fast machine and 2.5 Hz on a slow one, which starves the deck's
+-- own rate estimate exactly when it is the only one left standing.
+local STATE_PERIOD = 0.1
+
 local function say(fmt, ...)
     local ok, msg = pcall(string.format, fmt, ...)
     pcall(log.write, TAG, log.INFO, ok and msg or tostring(fmt))
@@ -76,7 +110,9 @@ local st = {
     m_prev     = nil,
     r_prev     = nil,
     speed      = nil,   -- last CONFIRMED measured rate
+    speed_at   = nil,   -- real time that rate was confirmed, for the staleness test
     pending    = nil,   -- previous sample, awaiting agreement
+    sent_at    = nil,   -- real time of the last STATE publish
     -- The FIRST model time seen after a load. This is the track's true floor, and the deck
     -- must get it from here rather than from a .trk on disk.
     --
@@ -168,6 +204,13 @@ end
 -- Expect the first flight to be a little noisy (chaff and flares may read as "shot" until the
 -- log tells us their type names); that run is the calibration.
 local WORLD_POLL_FRAMES = 20    -- ~0.13s at 150 fps; a missile in flight lasts far longer
+
+-- The same interval in real time, ORed with the frame count above so the poll can only ever
+-- run MORE often than before. As a frame count alone it was 1.3s at 15 fps, and a vanished
+-- unit is stamped with the PREVIOUS poll's model time: at 8x that put an event up to ten
+-- model seconds early, which is the deck's whole clip lead-in spent on measurement error.
+-- Same defect as the rate window, found in the same review, 8 Dec 2026.
+local WORLD_POLL_PERIOD = 0.13
 local WORLD_LOG_CAP     = 80
 
 -- THE PHANTOM-KILL GUARD. The watcher decides a unit died by diffing this poll against the
@@ -930,7 +973,7 @@ local function measure(m, r)
 
     local ratio = (m - st.m_prev) / dr
     if ratio < STOPPED then
-        st.speed, st.pending = 0, nil
+        st.speed, st.pending, st.speed_at = 0, nil, r
         return
     end
 
@@ -940,9 +983,41 @@ local function measure(m, r)
     -- probe reported a 1x ceiling while SYNTAX watched 1600x on screen.
     local prev = st.pending
     if prev and math.abs(ratio - prev) <= prev * 0.15 then
-        st.speed = (ratio + prev) / 2
+        st.speed, st.speed_at = (ratio + prev) / 2, r
+    elseif st.speed and st.speed > 0 and math.abs(ratio - st.speed) > st.speed * 0.15 then
+        -- A SAMPLE THAT CONTRADICTS THE CONFIRMED RATE WITHDRAWS IT. The sim is no longer
+        -- doing what we last said, and until two samples agree on what it is doing now, the
+        -- honest answer is "unknown". This is what stops a seek starting on the 1x read
+        -- before it: one window into the spool-up, the old figure is gone.
+        st.speed, st.speed_at = nil, nil
     end
     st.pending = ratio
+end
+
+-- One step of the rate estimator: take a sample when the window is up.
+--
+-- Split out of pump so test/rate_test.lua can drive it at any frame rate. pump itself
+-- returns early when the sockets are dead, which is every environment without LuaSocket,
+-- so anything only reachable through pump cannot be tested at all.
+local function rate_step(m, r)
+    if st.r_prev == nil or (r - st.r_prev) >= RATE_WINDOW then
+        measure(m, r)
+        st.m_prev, st.r_prev = m, r
+    end
+end
+
+-- The rate to publish: the confirmed one while it is still young, otherwise nothing.
+--
+-- Returning 0 is how this says "I do not know", and the deck reads it that way: it falls
+-- back to its own wall-clock estimate, which is cruder but cannot go stale. Repeating a
+-- stale figure is what sent a seek past its mark on 7 Dec 2026, and silence would have
+-- been better than the answer given. With no real-time clock to judge age by, the figure
+-- cannot be vouched for either, so that is also a 0.
+local function published_speed(r)
+    if not st.speed then return 0 end
+    if not r then return 0 end
+    if st.speed_at and r and (r - st.speed_at) > RATE_STALE then return 0 end
+    return st.speed
 end
 
 local function pump()
@@ -979,20 +1054,23 @@ local function pump()
     end
 
     local okr, r = pcall(function() return DCS.getRealTime() end)
-    if okr and type(r) == "number" then
-        -- Measure on a ~0.4s cadence (60 frames at SYNTAX's ~150 fps). Long enough for a
-        -- meaningful ratio, short enough to track a human on the speed keys.
+    if not (okr and type(r) == "number") then r = nil end
+
+    if r then
+        -- Sample on a window of REAL TIME. Long enough for a meaningful ratio, short enough
+        -- to track a human on the speed keys, and the SAME on every machine: see RATE_WINDOW
+        -- for what counting frames instead did to anyone not holding 150 fps.
         st.frames = st.frames + 1
-        if st.frames % 60 == 0 then
-            measure(m, r)
-            st.m_prev, st.r_prev = m, r
-        end
+        rate_step(m, r)
     end
 
     -- Live world-watcher: real-time events straight from the sim (see the section above).
     -- Only during a replay, and not mid-seek -- a fast-forward would flood, and the deck is
     -- looking at the F10 map then anyway. isTrackPlaying is only asked once per poll interval.
-    if st.frames % WORLD_POLL_FRAMES == 0 and not seek.active then
+    local poll_due = (st.frames % WORLD_POLL_FRAMES == 0)
+                     or (r ~= nil and (st.polled_at == nil or (r - st.polled_at) >= WORLD_POLL_PERIOD))
+    if poll_due and not seek.active then
+        st.polled_at = r
         local playing = select(2, pcall(function() return DCS.isTrackPlaying() end))
         if playing then pcall(poll_world, m) end
     end
@@ -1023,14 +1101,23 @@ local function pump()
 
     -- Publish at ~10 Hz. The deck interpolates the clock between packets, so this is
     -- plenty for a smooth readout and keeps the menu state's per-frame cost near zero.
-    if st.frames % 6 ~= 0 then return end
+    --
+    -- Timed, with the old frame count kept as a floor. The frame count alone was 10 Hz at
+    -- 150 fps and 2.5 Hz at 15, and the slow machine is precisely the one whose deck is
+    -- living on its own rate estimate and needs the samples. ORed rather than replaced so
+    -- this can only ever publish MORE often than the build before it, whatever DCS does
+    -- with its real-time clock while the sim is paused.
+    local due = (st.frames % 6 == 0)
+                or (r ~= nil and (st.sent_at == nil or (r - st.sent_at) >= STATE_PERIOD))
+    if not due then return end
+    st.sent_at = r
     local paused = select(2, pcall(function() return DCS.getPause() end))
     local track  = select(2, pcall(function() return DCS.isTrackPlaying() end))
     -- `mission` goes LAST. It is the only field whose value came from user data, so if the
     -- sanitising above ever lets something through, it corrupts nothing after it.
     send(string.format(
         "STATE t=%.3f speed=%.4f paused=%s track=%s seeking=%s target=%.3f start=%.3f mission=%s",
-        m, st.speed or 0, tostring(paused), tostring(track),
+        m, published_speed(r), tostring(paused), tostring(track),
         tostring(seek.active), seek.target or -1, st.start_time or m,
         st.mission or "unknown"))
 end
@@ -1303,6 +1390,7 @@ function callbacks.onMissionLoadEnd()
     st.in_mission = true
     st.frames  = 0
     st.m_prev, st.r_prev, st.speed, st.pending = nil, nil, nil, nil
+    st.speed_at, st.sent_at, st.polled_at = nil, nil, nil
     -- Re-latch the floor for the new mission. NOT preserved across a rewind restart: the
     -- track begins where it begins, and that is exactly the value we want back.
     st.start_time = nil
@@ -1460,5 +1548,6 @@ log.write(TAG, log.INFO, "Replay Deck agent installed")
 -- logs. The kill detector is subtle enough -- and a test flight expensive enough -- that it is
 -- worth exercising the real thing.
 if _G.REPLAYDECK_TEST then
-    _G.REPLAYDECK_TEST = { poll_world = poll_world, world = world, seek = seek }
+    _G.REPLAYDECK_TEST = { poll_world = poll_world, world = world, seek = seek,
+                           rate_step = rate_step, published_speed = published_speed, st = st }
 end

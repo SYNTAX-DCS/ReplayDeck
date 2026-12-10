@@ -39,7 +39,16 @@ local TAG = "REPLAYDECK"
 
 local HOST       = "127.0.0.1"
 local STATE_PORT = 31490   -- hook -> deck
-local CMD_PORT   = 31491   -- deck -> hook
+local CMD_PORT   = 31491   -- deck -> hook (first choice; see CMD_PORT_SPAN)
+
+-- TWO COPIES OF DCS ON ONE PC. A second client, or a server sharing the same Saved Games,
+-- loads this hook too. Both publish STATE to the one deck, which used to show whichever
+-- packet came last: a reporter's video, 10 Dec 2026, has the deck flipping between a replay
+-- at 03:14 and a paused mission at 00:00 several times a second. And only the first copy
+-- could bind 31491, so the deck's commands went to that one whichever it was showing.
+-- Each copy now takes the first free port from 31491 up and names it in every STATE packet
+-- (cmd=), so the deck can follow one copy and talk to that same copy.
+local CMD_PORT_SPAN = 9
 
 local STOPPED = 0.004      -- below this the sim is stopped, not slow. 1/64 is 0.015625;
                            -- a threshold of 0.02 reported the deepest slow-motion rung as
@@ -125,7 +134,7 @@ local st = {
     start_time = nil,
 }
 
-local sock = { tried = false, tx = nil, rx = nil, dead = false }
+local sock = { tried = false, tx = nil, rx = nil, dead = false, cmd_port = nil }
 
 -- =====================================================================================
 -- sockets
@@ -162,16 +171,24 @@ local function open_sockets()
         if pcall(function() tx:setpeername(HOST, STATE_PORT) end) then sock.tx = tx end
     end
 
-    local okr, rx = pcall(s.udp)
-    if okr and rx then
-        local t = pcall(function() rx:settimeout(0) end)
-        local b = pcall(function() return rx:setsockname(HOST, CMD_PORT) end)
-        if t and b then sock.rx = rx end
+    -- setsockname RETURNS nil, err on a port already in use rather than raising, so the
+    -- result is checked, not just the pcall. One fresh socket per attempt: a LuaSocket udp
+    -- object that failed to bind is not reliably reusable.
+    for port = CMD_PORT, CMD_PORT + CMD_PORT_SPAN - 1 do
+        local okr, rx = pcall(s.udp)
+        if not (okr and rx) then break end
+        pcall(function() rx:settimeout(0) end)
+        local okb, bound = pcall(function() return rx:setsockname(HOST, port) end)
+        if okb and bound then
+            sock.rx, sock.cmd_port = rx, port
+            break
+        end
+        pcall(function() rx:close() end)
     end
 
-    say("link: state->%d %s, commands<-%d %s",
+    say("link: state->%d %s, commands<-%s",
         STATE_PORT, sock.tx and "open" or "FAILED",
-        CMD_PORT,   sock.rx and "open" or "FAILED")
+        sock.cmd_port and tostring(sock.cmd_port) or "FAILED (ports in use)")
 end
 
 local function send(msg)
@@ -1116,10 +1133,10 @@ local function pump()
     -- `mission` goes LAST. It is the only field whose value came from user data, so if the
     -- sanitising above ever lets something through, it corrupts nothing after it.
     send(string.format(
-        "STATE t=%.3f speed=%.4f paused=%s track=%s seeking=%s target=%.3f start=%.3f mission=%s",
+        "STATE t=%.3f speed=%.4f paused=%s track=%s seeking=%s target=%.3f start=%.3f cmd=%d mission=%s",
         m, published_speed(r), tostring(paused), tostring(track),
         tostring(seek.active), seek.target or -1, st.start_time or m,
-        st.mission or "unknown"))
+        sock.cmd_port or 0, st.mission or "unknown"))
 end
 
 -- =====================================================================================
